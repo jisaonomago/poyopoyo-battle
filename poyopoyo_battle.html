@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#dff4ff">
+<title>ぽよぽよバトル！</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#dff4ff;color:#263746;font-family:system-ui,-apple-system,"Hiragino Kaku Gothic ProN",sans-serif;display:flex;justify-content:center;min-height:100vh}
+main{width:min(100%,760px);padding:14px;display:flex;flex-direction:column;gap:10px}
+h1{font-size:25px;margin:2px 0;text-align:center;color:#345b79}.sub{text-align:center;font-size:12px;color:#587286;margin-top:-8px}
+.panel{background:#fff;border:2px solid #c4e2f0;border-radius:18px;padding:12px;box-shadow:0 4px 0 #b8d9e8}
+.status{display:flex;justify-content:space-between;gap:10px;font-weight:700;font-size:14px}
+.health{height:10px;background:#e8edf0;border-radius:9px;overflow:hidden;margin-top:5px}.fill{height:100%;background:#67c98a;transition:width .2s}
+canvas{display:block;width:100%;height:auto;border-radius:14px;background:#bfe9ff;touch-action:manipulation}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:10px}.control{background:#fff;border:2px solid #c4e2f0;border-radius:16px;padding:10px}
+label{font-size:13px;font-weight:700;display:flex;justify-content:space-between;margin-bottom:7px}
+input[type=range]{width:100%;accent-color:#478fc2}
+button{border:0;border-radius:14px;padding:14px;font-size:16px;font-weight:800;background:#4b94c6;color:white;box-shadow:0 4px 0 #32729d;cursor:pointer}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #32729d}
+button.secondary{background:#e9f4fa;color:#315c78;box-shadow:0 4px 0 #c4dce9}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#message{text-align:center;font-weight:700;min-height:24px;font-size:14px}
+.note{text-align:center;color:#658094;font-size:11px}
+@media(max-width:390px){main{padding:10px}.control{padding:8px}button{padding:12px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>🐹 ぽよぽよバトル！ 🐰</h1>
+  <div class="sub">角度とパワーを決めて、相手に命中させよう！</div>
+  <section class="panel">
+    <div class="status">
+      <div style="flex:1">🐹 ハム太 <span id="hp1">100</span>
+        <div class="health"><div class="fill" id="bar1" style="width:100%"></div></div>
+      </div>
+      <div style="flex:1;text-align:right">🐰 うさ吉 <span id="hp2">100</span>
+        <div class="health"><div class="fill" id="bar2" style="width:100%;margin-left:auto"></div></div>
+      </div>
+    </div>
+  </section>
+  <section class="panel" style="padding:8px">
+    <canvas id="game" width="700" height="360" aria-label="ゲーム画面"></canvas>
+  </section>
+  <div id="message" aria-live="polite">ハム太のターン！角度とパワーを決めよう。</div>
+  <section class="controls">
+    <div class="control">
+      <label>角度 <span><b id="angleVal">45</b>°</span></label>
+      <input id="angle" type="range" min="10" max="80" value="45">
+    </div>
+    <div class="control">
+      <label>パワー <span><b id="powerVal">65</b>%</span></label>
+      <input id="power" type="range" min="20" max="100" value="65">
+    </div>
+  </section>
+  <div class="actions">
+    <button id="fire">💥 発射する！</button>
+    <button class="secondary" id="reset">↻ もう一回</button>
+  </div>
+  <div class="note">スマホはスライダーを指で動かして操作。風向きは毎ターン変わるよ。</div>
+</main>
+<script>
+const c=document.getElementById('game'),ctx=c.getContext('2d');
+const angle=document.getElementById('angle'),power=document.getElementById('power');
+const $=id=>document.getElementById(id);
+let hp=[100,100],turn=0,wind=0,busy=false,over=false,shot=null,particles=[];
+const ground=286, players=[{x:112,y:ground,emoji:'🐹',name:'ハム太'},{x:588,y:ground,emoji:'🐰',name:'うさ吉'}];
+function setMessage(t){$('message').textContent=t}
+function updateUI(){
+ $('hp1').textContent=hp[0];$('hp2').textContent=hp[1];
+ $('bar1').style.width=hp[0]+'%';$('bar2').style.width=hp[1]+'%';
+ $('bar1').style.background=hp[0]<30?'#e77b75':'#67c98a';
+ $('bar2').style.background=hp[1]<30?'#e77b75':'#67c98a';
+}
+function draw(){
+ ctx.clearRect(0,0,700,360);
+ let sky=ctx.createLinearGradient(0,0,0,360);sky.addColorStop(0,'#9cddfa');sky.addColorStop(1,'#e9f9ff');ctx.fillStyle=sky;ctx.fillRect(0,0,700,360);
+ // clouds
+ ctx.fillStyle='rgba(255,255,255,.8)';
+ [[110,65,1],[360,45,.75],[570,95,.9]].forEach(([x,y,s])=>{ctx.beginPath();ctx.arc(x,y,22*s,0,7);ctx.arc(x+24*s,y-8*s,28*s,0,7);ctx.arc(x+51*s,y,20*s,0,7);ctx.fill()});
+ // distant hills
+ ctx.fillStyle='#9ed9a7';ctx.beginPath();ctx.moveTo(0,260);ctx.quadraticCurveTo(160,190,310,258);ctx.quadraticCurveTo(500,180,700,250);ctx.lineTo(700,360);ctx.lineTo(0,360);ctx.fill();
+ // ground
+ ctx.fillStyle='#79c77d';ctx.fillRect(0,ground,700,74);ctx.fillStyle='#5eae68';ctx.fillRect(0,ground,700,8);
+ // wind
+ ctx.fillStyle='#315e78';ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.fillText('風 '+(wind>=0?'→ ':'← ')+Math.abs(wind),350,24);
+ players.forEach((p,i)=>{
+  ctx.font='48px serif';ctx.textAlign='center';ctx.fillText(p.emoji,p.x,p.y-7);
+  ctx.fillStyle='#365b6c';ctx.font='bold 12px system-ui';ctx.fillText(p.name,p.x,p.y+13);
+  if(i===turn&&!over&&!busy){ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y-24,31,0,7);ctx.stroke()}
+ });
+ if(shot){ctx.fillStyle='#ff8b38';ctx.beginPath();ctx.arc(shot.x,shot.y,7,0,7);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke()}
+ particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life/25);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,7);ctx.fill();ctx.globalAlpha=1});
+}
+function updateControls(){ $('angleVal').textContent=angle.value;$('powerVal').textContent=power.value }
+angle.oninput=power.oninput=updateControls;
+function boom(x,y){for(let i=0;i<24;i++){let a=Math.random()*Math.PI*2,s=1+Math.random()*4;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-1,life:25,r:2+Math.random()*3,color:['#ffb347','#ff6f61','#fff176'][i%3]})}}
+function shoot(){
+ if(busy||over)return;
+ busy=true;$('fire').disabled=true;
+ const shooter=players[turn],target=players[1-turn],rad=Number(angle.value)*Math.PI/180, pow=Number(power.value);
+ let dir=turn===0?1:-1;
+ shot={x:shooter.x+dir*24,y:ground-42,vx:Math.cos(rad)*pow*.19*dir,vy:-Math.sin(rad)*pow*.19};
+ setMessage(shooter.name+'が発射！');
+ let steps=0;
+ const timer=setInterval(()=>{
+  steps++;shot.vy+=.19;shot.vx+=wind*.003;shot.x+=shot.vx;shot.y+=shot.vy;
+  if(shot.y>ground-5||shot.x<0||shot.x>700||steps>180){
+   clearInterval(timer);let hit=Math.hypot(shot.x-target.x,shot.y-(ground-35))<48;
+   if(hit){let damage=Math.min(38,Math.round(18+Number(power.value)*.2));hp[1-turn]=Math.max(0,hp[1-turn]-damage);boom(target.x,ground-38);setMessage('命中！ '+target.name+'に '+damage+' ダメージ！');}
+   else {boom(Math.max(10,Math.min(690,shot.x)),Math.min(ground-5,shot.y));setMessage('おしい！攻撃は外れた…');}
+   shot=null;updateUI();draw();
+   if(hp[1-turn]<=0){over=true;setMessage(shooter.name+'の勝ち！おめでとう！🎉');}
+   else {turn=1-turn;wind=Math.floor(Math.random()*9)-4;setTimeout(()=>{if(!over){busy=false;$('fire').disabled=false;setMessage(players[turn].name+'のターン！風 '+(wind>=0?'→':'←')+Math.abs(wind)+'。狙いを定めよう！');draw()}},850)}
+  }
+  particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.12;p.life--});particles=particles.filter(p=>p.life>0);
+  draw();
+ },20);
+}
+function reset(){hp=[100,100];turn=0;wind=Math.floor(Math.random()*7)-3;busy=false;over=false;shot=null;particles=[];$('fire').disabled=false;updateUI();setMessage('ハム太のターン！角度とパワーを決めよう。');draw()}
+$('fire').onclick=shoot;$('reset').onclick=reset;
+reset();updateControls();
+</script>
+</body>
+</html>
